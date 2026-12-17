@@ -1,0 +1,942 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MCP Security Firewall</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0c1424;
+      --panel: #131e33;
+      --panel-2: #182540;
+      --line: #263753;
+      --text: #e6edf7;
+      --muted: #8a9bb5;
+      --ok: #3ddc97;
+      --ok-bg: rgba(61, 220, 151, 0.13);
+      --bad: #ff6b6b;
+      --bad-bg: rgba(255, 107, 107, 0.13);
+      --accent: #6cb6ff;
+      --accent-ink: #0c1424;
+      --warn: #f5b544;
+      --row-bad: rgba(255, 107, 107, 0.045);
+      --mark: rgba(245, 181, 68, 0.35);
+      --ui: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+    }
+    :root[data-theme="light"] {
+      color-scheme: light;
+      --bg: #f3f6fb;
+      --panel: #ffffff;
+      --panel-2: #eef2f9;
+      --line: #d9e0ec;
+      --text: #162033;
+      --muted: #5b6b82;
+      --ok: #0f9d68;
+      --ok-bg: rgba(15, 157, 104, 0.12);
+      --bad: #d5313b;
+      --bad-bg: rgba(213, 49, 59, 0.1);
+      --accent: #2563d6;
+      --accent-ink: #ffffff;
+      --warn: #b7791f;
+      --row-bad: rgba(213, 49, 59, 0.04);
+      --mark: rgba(245, 181, 68, 0.45);
+    }
+
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    html { -webkit-text-size-adjust: 100%; }
+    body {
+      margin: 0;
+      font-family: var(--ui);
+      font-size: 14px;
+      line-height: 1.45;
+      background: var(--bg);
+      color: var(--text);
+    }
+    .wrap { max-width: 1240px; margin: 0 auto; padding: 22px 20px 48px; }
+    button, input, select { font: inherit; color: inherit; }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .num { font-variant-numeric: tabular-nums; }
+    .mono { font-family: var(--mono); font-size: 12.5px; }
+    .muted { color: var(--muted); }
+    .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+    /* ---------- controls ---------- */
+    .btn, .field {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 7px 12px;
+      min-height: 34px;
+    }
+    .btn { cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+    .btn:hover { border-color: var(--accent); }
+    .btn[aria-pressed="true"], .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+    .btn.quiet { background: transparent; }
+    .btn:disabled { opacity: 0.5; cursor: default; }
+    select.field { padding-right: 6px; cursor: pointer; }
+
+    /* ---------- top bar ---------- */
+    .topbar { display: flex; flex-wrap: wrap; gap: 14px 24px; align-items: center; justify-content: space-between; margin-bottom: 18px; }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .brand svg { width: 34px; height: 34px; flex: none; color: var(--accent); }
+    h1 { margin: 0; font-size: 20px; letter-spacing: -0.01em; line-height: 1.2; }
+    .brand p { margin: 2px 0 0; color: var(--muted); font-size: 13px; }
+    .top-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .live { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel); font-size: 13px; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex: none; }
+    .live[data-state="ok"] .dot { background: var(--ok); animation: pulse 2s infinite; }
+    .live[data-state="paused"] .dot { background: var(--warn); }
+    .live[data-state="error"] .dot { background: var(--bad); }
+    .live[data-state="demo"] .dot { background: var(--accent); }
+    @keyframes pulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--ok) 55%, transparent); } 70%, 100% { box-shadow: 0 0 0 7px transparent; } }
+
+    .banner { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; justify-content: space-between; border: 1px solid var(--bad); background: var(--bad-bg); border-radius: 10px; padding: 10px 14px; margin-bottom: 16px; }
+    .banner.info { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+    .banner-actions { display: flex; gap: 8px; }
+
+    /* ---------- KPIs ---------- */
+    .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; margin-bottom: 14px; }
+    .kpi { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 15px 18px; display: flex; justify-content: space-between; gap: 12px; align-items: center; }
+    .kpi-label { color: var(--muted); font-size: 13px; }
+    .kpi-value { font-size: 30px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.15; margin-top: 2px; }
+    .kpi-delta { font-size: 12px; color: var(--muted); margin-top: 3px; min-height: 17px; }
+    .kpi-delta.up { color: var(--accent); }
+    .kpi-ok .kpi-value { color: var(--ok); }
+    .kpi-bad .kpi-value { color: var(--bad); }
+    .ring { width: 54px; height: 54px; flex: none; }
+    .ring circle { fill: none; stroke-width: 6; }
+    .ring .track { stroke: var(--panel-2); }
+    .ring .fill { stroke: var(--bad); stroke-linecap: round; transition: stroke-dashoffset 0.5s ease; transform: rotate(-90deg); transform-origin: 50% 50%; }
+
+    /* ---------- panels ---------- */
+    .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; min-width: 0; }
+    .panel h2 { margin: 0; font-size: 15px; font-weight: 650; }
+    .panel-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 12px; align-items: baseline; margin-bottom: 12px; }
+    .hint { color: var(--muted); font-size: 12.5px; }
+    .grid-main { display: grid; grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr); gap: 14px; margin-bottom: 14px; }
+    .side { display: grid; gap: 14px; align-content: start; }
+    @media (max-width: 940px) { .grid-main { grid-template-columns: 1fr; } }
+
+    .chart { width: 100%; height: auto; max-height: 440px; display: block; }
+    .chart text { fill: var(--muted); font-size: 11px; font-family: var(--ui); }
+    .chart .grid { stroke: var(--line); stroke-width: 1; }
+    .chart .bar-ok { fill: var(--ok); }
+    .chart .bar-bad { fill: var(--bad); }
+    .chart .hit { fill: transparent; }
+    .chart g.col:hover .hit, .chart g.col:focus .hit { fill: color-mix(in srgb, var(--accent) 14%, transparent); }
+    .chart g.col { outline: none; cursor: default; }
+    .legend { display: flex; gap: 16px; font-size: 12.5px; color: var(--muted); margin-top: 6px; }
+    .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+    .readout { min-height: 20px; font-size: 12.5px; color: var(--muted); }
+
+    .rank { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+    .rank button { width: 100%; text-align: left; background: transparent; border: 0; border-radius: 8px; padding: 7px 8px; cursor: pointer; display: grid; gap: 5px; }
+    .rank button:hover, .rank button[aria-pressed="true"] { background: var(--panel-2); }
+    .rank-row { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; }
+    .rank-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+    .rank-bar { height: 6px; border-radius: 3px; background: var(--panel-2); overflow: hidden; display: flex; }
+    .rank-bar i { display: block; height: 100%; }
+    .rank-bar .a { background: var(--ok); }
+    .rank-bar .b { background: var(--bad); }
+    .empty-note { color: var(--muted); font-size: 13px; padding: 18px 4px; text-align: center; }
+
+    /* ---------- toolbar + table ---------- */
+    .toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+    .group { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--panel); }
+    .seg button { border: 0; background: transparent; padding: 7px 12px; min-height: 34px; cursor: pointer; display: inline-flex; gap: 6px; align-items: center; }
+    .seg button + button { border-left: 1px solid var(--line); }
+    .seg button:hover { background: var(--panel-2); }
+    .seg button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+    .count { font-size: 12px; opacity: 0.8; }
+    .search { position: relative; }
+    .search input { min-width: 260px; padding-right: 32px; }
+    .search kbd { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); font: 11px var(--mono); color: var(--muted); border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; pointer-events: none; }
+
+    .table-wrap { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { padding: 10px 14px; text-align: left; border-bottom: 1px solid var(--line); vertical-align: top; }
+    thead th { background: var(--panel); position: sticky; top: 0; font-weight: 600; font-size: 13px; color: var(--muted); white-space: nowrap; }
+    th button { background: none; border: 0; padding: 0; cursor: pointer; color: inherit; font-weight: inherit; display: inline-flex; align-items: center; gap: 5px; }
+    th button:hover { color: var(--text); }
+    th .arrow { opacity: 0.35; font-size: 10px; }
+    th[aria-sort="ascending"] .arrow, th[aria-sort="descending"] .arrow { opacity: 1; color: var(--accent); }
+    tbody tr.row { cursor: pointer; }
+    tbody tr.row:hover { background: var(--panel-2); }
+    tbody tr.row.blocked { background: var(--row-bad); }
+    tbody tr.row.blocked:hover { background: var(--panel-2); }
+    tbody tr:last-child td { border-bottom: 0; }
+    td.chev { width: 36px; padding-right: 0; }
+    .chev button { background: none; border: 0; cursor: pointer; padding: 2px 4px; color: var(--muted); border-radius: 4px; transition: transform 0.15s; }
+    .chev button[aria-expanded="true"] { transform: rotate(90deg); color: var(--accent); }
+    .when { white-space: nowrap; }
+    .when small { display: block; color: var(--muted); font-size: 12px; }
+    .badge { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px; font-size: 12.5px; font-weight: 650; }
+    .badge::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+    .badge.allowed { background: var(--ok-bg); color: var(--ok); }
+    .badge.blocked { background: var(--bad-bg); color: var(--bad); }
+    .badge.unknown { background: var(--panel-2); color: var(--muted); }
+    .q { max-width: 420px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; word-break: break-word; }
+    .reason { max-width: 300px; color: var(--muted); }
+    mark { background: var(--mark); color: inherit; border-radius: 3px; padding: 0 1px; }
+    tr.detail td { background: var(--panel-2); padding: 14px 18px 18px 50px; }
+    .detail-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(220px, 1fr); gap: 18px; }
+    @media (max-width: 760px) { .detail-grid { grid-template-columns: 1fr; } tr.detail td { padding-left: 14px; } }
+    .detail h3 { margin: 0 0 6px; font-size: 13px; color: var(--muted); font-weight: 600; }
+    .code { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; white-space: pre-wrap; word-break: break-word; max-height: 220px; overflow: auto; }
+    .meta { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; margin: 0; font-size: 13px; }
+    .meta dt { color: var(--muted); }
+    .meta dd { margin: 0; word-break: break-word; }
+    .detail-actions { margin-top: 8px; }
+    tr.row.fresh { animation: fresh 2.4s ease-out; }
+    @keyframes fresh { 0% { background: color-mix(in srgb, var(--accent) 28%, transparent); } 100% { background: transparent; } }
+    .table-foot { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; margin-top: 12px; color: var(--muted); font-size: 13px; }
+    .skeleton { height: 14px; border-radius: 4px; background: linear-gradient(90deg, var(--panel-2), var(--line), var(--panel-2)); background-size: 200% 100%; animation: shimmer 1.4s infinite linear; }
+    @keyframes shimmer { to { background-position: -200% 0; } }
+    .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--text); color: var(--bg); padding: 8px 14px; border-radius: 8px; font-size: 13px; z-index: 10; }
+
+    @media (prefers-reduced-motion: reduce) {
+      * { animation: none !important; transition: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="topbar">
+      <div class="brand">
+        <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M16 3 5 7v8c0 7 4.6 11.5 11 14 6.4-2.5 11-7 11-14V7L16 3Z" />
+          <path d="m11 16 3.5 3.5L21.5 12" />
+        </svg>
+        <div>
+          <h1>MCP Security Firewall</h1>
+          <p>Audit log and SQL threat monitor</p>
+        </div>
+      </div>
+      <div class="top-actions">
+        <span class="live" id="live" data-state="idle" role="status"><i class="dot"></i><span id="live-text">Connecting…</span></span>
+        <label class="sr-only" for="interval">Refresh interval</label>
+        <select class="field" id="interval">
+          <option value="5000">Every 5 s</option>
+          <option value="10000">Every 10 s</option>
+          <option value="30000">Every 30 s</option>
+          <option value="0">Manual</option>
+        </select>
+        <button class="btn" id="pause-btn" type="button" aria-pressed="false" title="Pause or resume live updates (P)">Pause</button>
+        <button class="btn" id="refresh-btn" type="button" title="Refresh now (R)">Refresh</button>
+        <button class="btn quiet" id="theme-btn" type="button">Light mode</button>
+      </div>
+    </header>
+
+    <div class="banner" id="banner" role="alert" hidden>
+      <span id="banner-text"></span>
+      <div class="banner-actions">
+        <button class="btn" id="retry-btn" type="button">Retry now</button>
+        <button class="btn" id="demo-btn" type="button">Preview with demo data</button>
+      </div>
+    </div>
+    <div class="banner info" id="demo-note" hidden>
+      <span>You are viewing generated demo data, not your firewall’s audit log.</span>
+      <div class="banner-actions"><button class="btn" id="demo-exit" type="button">Switch to live API</button></div>
+    </div>
+
+    <section class="kpis" aria-label="Summary">
+      <article class="kpi">
+        <div>
+          <div class="kpi-label">Total requests</div>
+          <div class="kpi-value num" id="stat-total">0</div>
+          <div class="kpi-delta" id="delta-total"></div>
+        </div>
+      </article>
+      <article class="kpi kpi-ok">
+        <div>
+          <div class="kpi-label">Allowed</div>
+          <div class="kpi-value num" id="stat-allowed">0</div>
+          <div class="kpi-delta" id="delta-allowed"></div>
+        </div>
+      </article>
+      <article class="kpi kpi-bad">
+        <div>
+          <div class="kpi-label">Blocked</div>
+          <div class="kpi-value num" id="stat-blocked">0</div>
+          <div class="kpi-delta" id="delta-blocked"></div>
+        </div>
+      </article>
+      <article class="kpi">
+        <div>
+          <div class="kpi-label">Block rate</div>
+          <div class="kpi-value num" id="stat-rate">0%</div>
+          <div class="kpi-delta" id="delta-rate">of all requests</div>
+        </div>
+        <svg class="ring" viewBox="0 0 54 54" aria-hidden="true">
+          <circle class="track" cx="27" cy="27" r="21" />
+          <circle class="fill" id="ring-fill" cx="27" cy="27" r="21" stroke-dasharray="131.95" stroke-dashoffset="131.95" />
+        </svg>
+      </article>
+    </section>
+
+    <section class="grid-main">
+      <article class="panel">
+        <div class="panel-head">
+          <h2>Traffic over time</h2>
+          <span class="hint" id="timeline-hint"></span>
+        </div>
+        <div class="readout num" id="readout"></div>
+        <div id="timeline"></div>
+        <div class="legend"><span><i style="background:var(--ok)"></i>Allowed</span><span><i style="background:var(--bad)"></i>Blocked</span></div>
+      </article>
+      <div class="side">
+        <article class="panel">
+          <div class="panel-head"><h2>Why requests were blocked</h2><span class="hint">Click to filter</span></div>
+          <ul class="rank" id="reasons"></ul>
+        </article>
+        <article class="panel">
+          <div class="panel-head"><h2>Busiest tools</h2><span class="hint">Click to filter</span></div>
+          <ul class="rank" id="tools"></ul>
+        </article>
+      </div>
+    </section>
+
+    <div class="toolbar">
+      <div class="group">
+        <div class="seg" role="group" aria-label="Filter by status">
+          <button type="button" data-filter="ALL" aria-pressed="true">All <span class="count num" id="c-all">0</span></button>
+          <button type="button" data-filter="ALLOWED" aria-pressed="false">Allowed <span class="count num" id="c-allowed">0</span></button>
+          <button type="button" data-filter="BLOCKED" aria-pressed="false">Blocked <span class="count num" id="c-blocked">0</span></button>
+        </div>
+        <label class="sr-only" for="tool-filter">Filter by tool</label>
+        <select class="field" id="tool-filter"><option value="ALL">All tools</option></select>
+        <label class="sr-only" for="range-filter">Time range</label>
+        <select class="field" id="range-filter">
+          <option value="ALL">All loaded events</option>
+          <option value="900000">Last 15 minutes</option>
+          <option value="3600000">Last hour</option>
+          <option value="86400000">Last 24 hours</option>
+        </select>
+        <label class="sr-only" for="limit">Events to load</label>
+        <select class="field" id="limit">
+          <option value="50">Load 50</option>
+          <option value="100">Load 100</option>
+          <option value="200">Load 200</option>
+          <option value="500">Load 500</option>
+        </select>
+      </div>
+      <div class="group">
+        <div class="search">
+          <label class="sr-only" for="search-input">Search events</label>
+          <input class="field" type="text" id="search-input" placeholder="Search query, tool or reason" autocomplete="off" spellcheck="false" />
+          <kbd aria-hidden="true">/</kbd>
+        </div>
+        <button class="btn quiet" id="clear-btn" type="button" hidden>Clear filters</button>
+        <button class="btn" id="csv-btn" type="button">Export CSV</button>
+        <button class="btn" id="json-btn" type="button">Export JSON</button>
+      </div>
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th><span class="sr-only">Details</span></th>
+            <th aria-sort="descending" data-sort="time"><button type="button">Time <span class="arrow">▼</span></button></th>
+            <th data-sort="status"><button type="button">Status <span class="arrow">▼</span></button></th>
+            <th data-sort="tool"><button type="button">Tool <span class="arrow">▼</span></button></th>
+            <th>Query (masked)</th>
+            <th>Reason</th>
+          </tr>
+        </thead>
+        <tbody id="logs-body">
+          <tr><td colspan="6"><div class="skeleton" style="width:60%"></div></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="table-foot">
+      <span id="foot-text"></span>
+      <button class="btn" id="more-btn" type="button" hidden>Show 25 more</button>
+    </div>
+  </div>
+
+  <script>
+  (() => {
+    "use strict";
+
+    /* =============== helpers =============== */
+    const $ = (sel, root = document) => root.querySelector(sel);
+    const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
+    const NS = "http://www.w3.org/2000/svg";
+
+    function el(tag, props, ...kids) {
+      const node = document.createElement(tag);
+      if (props) for (const [k, v] of Object.entries(props)) {
+        if (v === undefined || v === null || v === false) continue;
+        if (k === "class") node.className = v;
+        else if (k === "text") node.textContent = v;
+        else if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
+        else node.setAttribute(k, v === true ? "" : v);
+      }
+      for (const kid of kids.flat()) if (kid !== null && kid !== undefined) node.append(kid);
+      return node;
+    }
+    function svg(tag, attrs, text) {
+      const node = document.createElementNS(NS, tag);
+      for (const [k, v] of Object.entries(attrs || {})) node.setAttribute(k, v);
+      if (text !== undefined) node.textContent = text;
+      return node;
+    }
+    const nf = new Intl.NumberFormat("en-IN");
+    const pad = (n) => String(n).padStart(2, "0");
+
+    /* Naive timestamps (e.g. SQLite "2025-01-31 10:15:00") are UTC; treat them so. */
+    function parseTime(value) {
+      if (value === null || value === undefined || value === "") return NaN;
+      if (typeof value === "number") return value < 1e12 ? value * 1000 : value;
+      const s = String(value).trim();
+      const naive = /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(\.\d+)?$/.test(s);
+      return Date.parse(naive ? s.replace(" ", "T") + "Z" : s);
+    }
+    const clock = (ms, withSeconds = true) => {
+      const d = new Date(ms);
+      return `${pad(d.getHours())}:${pad(d.getMinutes())}${withSeconds ? ":" + pad(d.getSeconds()) : ""}`;
+    };
+    function dateLabel(ms) {
+      return new Date(ms).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    }
+    function ago(ms) {
+      const s = Math.max(0, Math.round((Date.now() - ms) / 1000));
+      if (s < 5) return "just now";
+      if (s < 60) return `${s}s ago`;
+      if (s < 3600) return `${Math.floor(s / 60)}m ago`;
+      if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
+      return `${Math.floor(s / 86400)}d ago`;
+    }
+    function highlight(text, term) {
+      const frag = document.createDocumentFragment();
+      if (!term) { frag.append(text); return frag; }
+      const lower = text.toLowerCase(), t = term.toLowerCase();
+      let i = 0, at;
+      while ((at = lower.indexOf(t, i)) !== -1) {
+        if (at > i) frag.append(text.slice(i, at));
+        frag.append(el("mark", { text: text.slice(at, at + t.length) }));
+        i = at + t.length;
+      }
+      if (i < text.length) frag.append(text.slice(i));
+      return frag;
+    }
+    function toast(message) {
+      const node = el("div", { class: "toast", role: "status", text: message });
+      document.body.append(node);
+      setTimeout(() => node.remove(), 1800);
+    }
+    function download(name, mime, content) {
+      const url = URL.createObjectURL(new Blob([content], { type: mime }));
+      const a = el("a", { href: url, download: name });
+      document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+    /* Neutralise spreadsheet formula injection in exported CSV cells. */
+    function csvCell(value) {
+      let s = String(value ?? "");
+      if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
+      return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+    }
+
+    /* =============== state =============== */
+    const PAGE = 25;
+    const state = {
+      logs: [], stats: { total: 0, allowed: 0, blocked: 0 }, prevStats: null,
+      status: "ALL", tool: "ALL", range: "ALL", search: "", sort: { key: "time", dir: "desc" },
+      visible: PAGE, expanded: new Set(), seen: new Set(), loadedOnce: false,
+      demo: false, paused: false, interval: 5000, limit: 50,
+      lastOk: 0, failures: 0, controller: null, timer: null,
+    };
+
+    /* =============== preferences =============== */
+    const PREF_KEY = "mcp-firewall-dashboard";
+    function loadPrefs() {
+      try { return JSON.parse(localStorage.getItem(PREF_KEY)) || {}; } catch { return {}; }
+    }
+    function savePrefs() {
+      try {
+        localStorage.setItem(PREF_KEY, JSON.stringify({
+          theme: document.documentElement.dataset.theme, interval: state.interval, limit: state.limit,
+        }));
+      } catch { /* storage may be unavailable */ }
+    }
+    function applyTheme(theme) {
+      document.documentElement.dataset.theme = theme;
+      $("#theme-btn").textContent = theme === "dark" ? "Light mode" : "Dark mode";
+    }
+
+    /* =============== data =============== */
+    function normalize(rows) {
+      const counts = new Map();
+      return rows.map((row) => {
+        const time = parseTime(row.created_at);
+        const status = String(row.status || "UNKNOWN").toUpperCase();
+        const base = row.id !== undefined ? `id:${row.id}` : `${row.created_at}|${row.tool_name}|${status}|${row.query_text}`;
+        const n = (counts.get(base) || 0) + 1;
+        counts.set(base, n);
+        return {
+          key: `${base}#${n}`, time, status,
+          tool: row.tool_name || "-", query: row.query_text || "-", reason: row.reason || "",
+          raw: row, created_at: row.created_at,
+        };
+      });
+    }
+
+    async function getJSON(path, signal) {
+      const res = await fetch(path, { signal, cache: "no-store", headers: { Accept: "application/json" } });
+      if (!res.ok) throw new Error(`${path} returned HTTP ${res.status}`);
+      return res.json();
+    }
+
+    async function fetchData() {
+      clearTimeout(state.timer);
+      if (state.controller) state.controller.abort();
+      const controller = new AbortController();
+      state.controller = controller;
+      const timeout = setTimeout(() => controller.abort("timeout"), 8000);
+      try {
+        let stats, logs;
+        if (state.demo) {
+          ({ stats, logs } = demo.snapshot(state.limit));
+        } else {
+          const [s, l] = await Promise.all([
+            getJSON("/stats", controller.signal),
+            getJSON(`/logs?limit=${state.limit}`, controller.signal),
+          ]);
+          stats = s; logs = Array.isArray(l.logs) ? l.logs : [];
+        }
+        ingest(stats, logs);
+        state.failures = 0;
+        state.lastOk = Date.now();
+        $("#banner").hidden = true;
+      } catch (err) {
+        if (controller.signal.aborted && controller.signal.reason !== "timeout" && state.controller !== controller) return;
+        state.failures += 1;
+        const reason = controller.signal.reason === "timeout" ? "the request timed out" : err.message;
+        showError(reason);
+      } finally {
+        clearTimeout(timeout);
+        if (state.controller === controller) state.controller = null;
+        updateLive();
+        schedule();
+      }
+    }
+
+    function ingest(stats, rawLogs) {
+      const logs = normalize(rawLogs);
+      const derived = logs.reduce((a, l) => { a.total++; if (l.status === "BLOCKED") a.blocked++; else if (l.status === "ALLOWED") a.allowed++; return a; }, { total: 0, allowed: 0, blocked: 0 });
+      const next = {
+        total: Number.isFinite(+stats.total) ? +stats.total : derived.total,
+        allowed: Number.isFinite(+stats.allowed) ? +stats.allowed : derived.allowed,
+        blocked: Number.isFinite(+stats.blocked) ? +stats.blocked : derived.blocked,
+      };
+      state.prevStats = state.loadedOnce ? state.stats : null;
+      state.stats = next;
+      // Mark rows we have not seen before (but not on the very first load).
+      for (const l of logs) {
+        l.fresh = state.loadedOnce && !state.seen.has(l.key);
+      }
+      state.seen = new Set(logs.map((l) => l.key));
+      state.logs = logs;
+      state.loadedOnce = true;
+      renderAll();
+    }
+
+    function schedule() {
+      clearTimeout(state.timer);
+      if (state.paused || state.interval === 0 || document.hidden) return;
+      const delay = state.failures ? Math.min(30000, state.interval * 2 ** state.failures) : state.interval;
+      state.timer = setTimeout(fetchData, delay);
+    }
+
+    function showError(reason) {
+      $("#banner-text").textContent = `Can’t reach the firewall API: ${reason}. ` +
+        (state.logs.length ? "Showing the last data loaded. " : "") + "Retrying automatically.";
+      $("#banner").hidden = false;
+      if (!state.logs.length) renderTable();
+    }
+
+    function updateLive() {
+      const live = $("#live"), text = $("#live-text");
+      let s, t;
+      if (state.demo) { s = "demo"; t = "Demo data"; }
+      else if (state.failures) { s = "error"; t = "Disconnected"; }
+      else if (state.paused) { s = "paused"; t = "Paused"; }
+      else if (!state.lastOk) { s = "idle"; t = "Connecting…"; }
+      else { s = "ok"; t = `Live · updated ${ago(state.lastOk)}`; }
+      live.dataset.state = s; text.textContent = t;
+    }
+
+    /* =============== filtering / sorting =============== */
+    function matching({ ignoreStatus = false } = {}) {
+      const term = state.search.trim().toLowerCase();
+      const cutoff = state.range === "ALL" ? 0 : Date.now() - Number(state.range);
+      return state.logs.filter((r) => {
+        if (!ignoreStatus && state.status !== "ALL" && r.status !== state.status) return false;
+        if (state.tool !== "ALL" && r.tool !== state.tool) return false;
+        if (cutoff && !(r.time >= cutoff)) return false;
+        if (term && !`${r.tool} ${r.query} ${r.reason}`.toLowerCase().includes(term)) return false;
+        return true;
+      });
+    }
+    function sorted(rows) {
+      const { key, dir } = state.sort, m = dir === "asc" ? 1 : -1;
+      const pick = { time: (r) => r.time || 0, status: (r) => r.status, tool: (r) => r.tool }[key];
+      return rows.slice().sort((a, b) => {
+        const x = pick(a), y = pick(b);
+        return (x < y ? -1 : x > y ? 1 : 0) * m || (b.time - a.time);
+      });
+    }
+    const filtersActive = () => state.status !== "ALL" || state.tool !== "ALL" || state.range !== "ALL" || state.search.trim() !== "";
+
+    /* =============== rendering =============== */
+    function renderAll() {
+      renderStats();
+      renderToolOptions();
+      renderCounts();
+      renderTimeline();
+      renderRankings();
+      renderTable();
+      updateLive();
+    }
+
+    function setDelta(id, now, prev, label) {
+      const node = $(id);
+      const diff = prev === null ? 0 : now - prev;
+      node.textContent = prev === null ? label : diff > 0 ? `+${nf.format(diff)} since last refresh` : "No change";
+      node.classList.toggle("up", diff > 0);
+    }
+    function renderStats() {
+      const { total, allowed, blocked } = state.stats, p = state.prevStats;
+      const rate = total > 0 ? (blocked / total) * 100 : 0;
+      $("#stat-total").textContent = nf.format(total);
+      $("#stat-allowed").textContent = nf.format(allowed);
+      $("#stat-blocked").textContent = nf.format(blocked);
+      $("#stat-rate").textContent = `${rate >= 10 || rate === 0 ? Math.round(rate) : rate.toFixed(1)}%`;
+      setDelta("#delta-total", total, p && p.total, "All time");
+      setDelta("#delta-allowed", allowed, p && p.allowed, "All time");
+      setDelta("#delta-blocked", blocked, p && p.blocked, "All time");
+      const C = 131.95;
+      $("#ring-fill").setAttribute("stroke-dashoffset", String(C - (C * rate) / 100));
+    }
+
+    function renderToolOptions() {
+      const select = $("#tool-filter");
+      const tools = Array.from(new Set(state.logs.map((l) => l.tool))).sort();
+      if (state.tool !== "ALL" && !tools.includes(state.tool)) tools.push(state.tool);
+      const sig = tools.join("\u0000");
+      if (select.dataset.sig === sig) return;
+      select.dataset.sig = sig;
+      select.replaceChildren(el("option", { value: "ALL", text: "All tools" }), ...tools.map((t) => el("option", { value: t, text: t })));
+      select.value = state.tool;
+    }
+
+    function renderCounts() {
+      const base = matching({ ignoreStatus: true });
+      $("#c-all").textContent = nf.format(base.length);
+      $("#c-allowed").textContent = nf.format(base.filter((r) => r.status === "ALLOWED").length);
+      $("#c-blocked").textContent = nf.format(base.filter((r) => r.status === "BLOCKED").length);
+      $$(".seg button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.filter === state.status)));
+      $("#clear-btn").hidden = !filtersActive();
+    }
+
+    function renderTimeline() {
+      const host = $("#timeline"), readout = $("#readout");
+      host.replaceChildren();
+      const events = matching({ ignoreStatus: true }).filter((e) => Number.isFinite(e.time));
+      if (!events.length) {
+        host.append(el("div", { class: "empty-note", text: state.logs.length ? "No events match the current filters." : "Events will appear here once the firewall has handled requests." }));
+        readout.textContent = ""; $("#timeline-hint").textContent = "";
+        return;
+      }
+      const times = events.map((e) => e.time);
+      const min = Math.min(...times), max = Math.max(...times);
+      const sizes = [10e3, 30e3, 60e3, 5 * 60e3, 15 * 60e3, 3600e3, 6 * 3600e3, 24 * 3600e3];
+      const span = Math.max(max - min, 1000);
+      const bucket = sizes.find((s) => span / s <= 36) || sizes[sizes.length - 1];
+      const start = Math.floor(min / bucket) * bucket;
+      const n = Math.floor((max - start) / bucket) + 1;
+      const ok = new Array(n).fill(0), bad = new Array(n).fill(0);
+      for (const e of events) {
+        const i = Math.floor((e.time - start) / bucket);
+        if (e.status === "BLOCKED") bad[i]++; else ok[i]++;
+      }
+      const peak = Math.max(...ok.map((v, i) => v + bad[i]), 1);
+      const nice = peak <= 4 ? peak : Math.ceil(peak / 4) * 4;
+      const W = 680, H = 400, m = { l: 34, r: 8, t: 10, b: 26 };
+      const pw = W - m.l - m.r, ph = H - m.t - m.b, slot = pw / n, bw = Math.max(2, slot * 0.72);
+      const y = (v) => m.t + ph - (v / nice) * ph;
+      const root = svg("svg", { class: "chart", viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": `Stacked bar chart of allowed and blocked requests, ${events.length} events in ${n} intervals` });
+      const tickVals = nice <= 4 ? Array.from({ length: nice + 1 }, (_, k) => k) : [0, nice / 2, nice];
+      for (const v of tickVals) {
+        root.append(svg("line", { class: "grid", x1: m.l, x2: W - m.r, y1: y(v), y2: y(v) }));
+        root.append(svg("text", { x: m.l - 6, y: y(v) + 4, "text-anchor": "end" }, String(v)));
+      }
+      const fmt = (ms) => clock(ms, bucket < 60e3);
+      const defaultReadout = `${nf.format(events.length)} events · ${nf.format(bad.reduce((a, b) => a + b, 0))} blocked · ${bucket >= 3600e3 ? bucket / 3600e3 + " h" : bucket >= 60e3 ? bucket / 60e3 + " min" : bucket / 1e3 + " s"} intervals`;
+      readout.textContent = defaultReadout;
+      $("#timeline-hint").textContent = `${fmt(start)} to ${fmt(start + n * bucket)}`;
+      for (let i = 0; i < n; i++) {
+        const x = m.l + i * slot + (slot - bw) / 2;
+        const g = svg("g", { class: "col", tabindex: "0", "aria-label": `${fmt(start + i * bucket)}: ${ok[i]} allowed, ${bad[i]} blocked` });
+        g.append(svg("rect", { class: "hit", x: m.l + i * slot, y: m.t, width: slot, height: ph }));
+        if (ok[i]) g.append(svg("rect", { class: "bar-ok", x, y: y(ok[i] + bad[i]) + (bad[i] ? (bad[i] / nice) * ph : 0), width: bw, height: (ok[i] / nice) * ph, rx: 1.5 }));
+        if (bad[i]) g.append(svg("rect", { class: "bar-bad", x, y: y(ok[i] + bad[i]), width: bw, height: (bad[i] / nice) * ph, rx: 1.5 }));
+        const show = () => { readout.textContent = `${fmt(start + i * bucket)} – ${fmt(start + (i + 1) * bucket)} · ${ok[i]} allowed · ${bad[i]} blocked`; };
+        g.addEventListener("mouseenter", show); g.addEventListener("focus", show);
+        g.addEventListener("mouseleave", () => { readout.textContent = defaultReadout; });
+        g.addEventListener("blur", () => { readout.textContent = defaultReadout; });
+        root.append(g);
+      }
+      const ticks = n > 1 ? [0, Math.floor((n - 1) / 2), n - 1] : [0];
+      for (const i of new Set(ticks)) {
+        root.append(svg("text", { x: m.l + i * slot + slot / 2, y: H - 7, "text-anchor": i === 0 && n > 1 ? "start" : i === n - 1 && n > 1 ? "end" : "middle" }, fmt(start + i * bucket)));
+      }
+      host.append(root);
+    }
+
+    function rankButton(label, a, b, max, pressed, onClick, title) {
+      const total = a + b;
+      const bar = el("span", { class: "rank-bar" },
+        a ? el("i", { class: "a", style: `width:${(a / max) * 100}%` }) : null,
+        b ? el("i", { class: "b", style: `width:${(b / max) * 100}%` }) : null);
+      return el("li", null, el("button", { type: "button", "aria-pressed": String(pressed), title: title || label, onclick: onClick },
+        el("span", { class: "rank-row" }, el("span", { class: "rank-name", text: label }), el("span", { class: "num muted", text: nf.format(total) })), bar));
+    }
+
+    function renderRankings() {
+      const base = matching({ ignoreStatus: true });
+      // Block reasons
+      const reasons = new Map();
+      for (const r of base) if (r.status === "BLOCKED") {
+        const k = (r.reason || "No reason given").trim();
+        reasons.set(k, (reasons.get(k) || 0) + 1);
+      }
+      const rl = $("#reasons"); rl.replaceChildren();
+      const top = [...reasons].sort((a, b) => b[1] - a[1]).slice(0, 6);
+      if (!top.length) rl.append(el("li", { class: "empty-note", text: "Nothing has been blocked in this view." }));
+      for (const [reason, count] of top) {
+        rl.append(rankButton(reason, 0, count, top[0][1], state.search === reason, () => {
+          state.search = state.search === reason ? "" : reason;
+          $("#search-input").value = state.search;
+          if (state.search) state.status = "BLOCKED";
+          state.visible = PAGE; renderAll();
+        }));
+      }
+      // Tools
+      const tools = new Map();
+      for (const r of base) {
+        const t = tools.get(r.tool) || { a: 0, b: 0 };
+        if (r.status === "BLOCKED") t.b++; else t.a++;
+        tools.set(r.tool, t);
+      }
+      const tl = $("#tools"); tl.replaceChildren();
+      const topTools = [...tools].sort((x, y) => (y[1].a + y[1].b) - (x[1].a + x[1].b)).slice(0, 6);
+      if (!topTools.length) tl.append(el("li", { class: "empty-note", text: "No tool activity in this view." }));
+      const maxT = topTools.length ? topTools[0][1].a + topTools[0][1].b : 1;
+      for (const [tool, v] of topTools) {
+        tl.append(rankButton(tool, v.a, v.b, maxT, state.tool === tool, () => {
+          state.tool = state.tool === tool ? "ALL" : tool;
+          $("#tool-filter").value = state.tool;
+          state.visible = PAGE; renderAll();
+        }, `${tool}: ${v.a} allowed, ${v.b} blocked`));
+      }
+    }
+
+    function copyButton(text, label) {
+      return el("button", { class: "btn", type: "button", text: label, onclick: async (e) => {
+        e.stopPropagation();
+        try { await navigator.clipboard.writeText(text); toast("Copied to clipboard"); }
+        catch { toast("Copy failed. Select the text and copy it manually."); }
+      } });
+    }
+
+    function renderTable() {
+      const tbody = $("#logs-body");
+      const term = state.search.trim();
+      const rows = sorted(matching());
+      const shown = rows.slice(0, state.visible);
+      tbody.replaceChildren();
+
+      if (!rows.length) {
+        const message = !state.loadedOnce && state.failures
+          ? "No data yet. Start the firewall server, or preview the dashboard with demo data."
+          : !state.loadedOnce ? "Loading audit logs…"
+          : state.logs.length ? "No events match the current filters."
+          : "No audit logs yet. Requests handled by the firewall will appear here.";
+        tbody.append(el("tr", null, el("td", { colspan: "6" }, el("div", { class: "empty-note", text: message }))));
+      }
+
+      for (const r of shown) {
+        const open = state.expanded.has(r.key);
+        const badgeClass = r.status === "ALLOWED" ? "allowed" : r.status === "BLOCKED" ? "blocked" : "unknown";
+        const toggle = () => { open ? state.expanded.delete(r.key) : state.expanded.add(r.key); renderTable(); };
+        const tr = el("tr", { class: `row ${r.status === "BLOCKED" ? "blocked" : ""} ${r.fresh ? "fresh" : ""}`, onclick: (e) => { if (!e.target.closest("button, a")) toggle(); } },
+          el("td", { class: "chev" }, el("button", { type: "button", "aria-expanded": String(open), "aria-label": open ? "Hide details" : "Show details", text: "▸", onclick: toggle })),
+          el("td", { class: "when num" }, Number.isFinite(r.time) ? [clock(r.time), el("small", { text: ago(r.time), "data-t": String(r.time) })] : "-"),
+          el("td", null, el("span", { class: `badge ${badgeClass}`, text: r.status.charAt(0) + r.status.slice(1).toLowerCase() })),
+          el("td", { class: "mono" }, highlight(r.tool, term)),
+          el("td", { class: "mono" }, el("div", { class: "q", title: r.query }, highlight(r.query, term))),
+          el("td", { class: "reason" }, highlight(r.reason || "-", term)));
+        tbody.append(tr);
+        if (open) {
+          const meta = el("dl", { class: "meta" },
+            el("dt", { text: "Status" }), el("dd", { text: r.status.charAt(0) + r.status.slice(1).toLowerCase() }),
+            el("dt", { text: "Tool" }), el("dd", { class: "mono", text: r.tool }),
+            el("dt", { text: "Time" }), el("dd", { text: Number.isFinite(r.time) ? `${dateLabel(r.time)} (${ago(r.time)})` : String(r.created_at || "-") }),
+            el("dt", { text: "Reason" }), el("dd", { text: r.reason || "-" }));
+          tbody.append(el("tr", { class: "detail" }, el("td", { colspan: "6" }, el("div", { class: "detail-grid" },
+            el("div", null, el("h3", { text: "Full query (masked)" }), el("div", { class: "code mono", text: r.query }),
+              el("div", { class: "detail-actions" }, copyButton(r.query, "Copy query"))),
+            el("div", null, el("h3", { text: "Details" }), meta)))));
+        }
+      }
+      renderFoot(rows.length, shown.length);
+      $$("th[data-sort]").forEach((th) => {
+        const active = th.dataset.sort === state.sort.key;
+        th.setAttribute("aria-sort", active ? (state.sort.dir === "asc" ? "ascending" : "descending") : "none");
+        $(".arrow", th).textContent = active && state.sort.dir === "asc" ? "▲" : "▼";
+      });
+      // Rows only flash once.
+      for (const l of state.logs) l.fresh = false;
+    }
+    function renderFoot(matchCount, shownCount) {
+      $("#foot-text").textContent = state.loadedOnce
+        ? `Showing ${nf.format(shownCount)} of ${nf.format(matchCount)} matching events · ${nf.format(state.logs.length)} loaded`
+        : "";
+      const more = $("#more-btn");
+      more.hidden = shownCount >= matchCount;
+      more.textContent = `Show ${Math.min(PAGE, matchCount - shownCount)} more`;
+    }
+
+    /* =============== exports =============== */
+    function exportRows() { return sorted(matching()); }
+    function stamp() { const d = new Date(); return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}`; }
+    function exportCSV() {
+      const rows = exportRows();
+      if (!rows.length) return toast("Nothing to export");
+      const head = "time,status,tool,query_masked,reason";
+      const lines = rows.map((r) => [Number.isFinite(r.time) ? new Date(r.time).toISOString() : r.created_at, r.status, r.tool, r.query, r.reason].map(csvCell).join(","));
+      download(`firewall-audit-${stamp()}.csv`, "text/csv;charset=utf-8", [head, ...lines].join("\r\n"));
+    }
+    function exportJSON() {
+      const rows = exportRows();
+      if (!rows.length) return toast("Nothing to export");
+      download(`firewall-audit-${stamp()}.json`, "application/json", JSON.stringify(rows.map((r) => r.raw), null, 2));
+    }
+
+    /* =============== demo data =============== */
+    const demo = (() => {
+      const allowed = [
+        ["run_sql", "SELECT id, name, email FROM customers WHERE id = ?"],
+        ["run_sql", "SELECT COUNT(*) FROM orders WHERE created_at > ?"],
+        ["query_database", "SELECT product, SUM(quantity) FROM order_items GROUP BY product ORDER BY 2 DESC LIMIT 10"],
+        ["read_table", "SELECT * FROM products WHERE category = ? LIMIT 50"],
+        ["run_sql", "UPDATE tickets SET status = 'closed' WHERE id = ?"],
+        ["export_data", "SELECT date, revenue FROM daily_metrics WHERE date >= ?"],
+      ];
+      const blocked = [
+        ["run_sql", "DROP TABLE users;", "Destructive statement (DROP) is not permitted"],
+        ["query_database", "SELECT * FROM users WHERE id = 1 OR 1=1", "Possible SQL injection: always-true condition"],
+        ["run_sql", "SELECT name FROM products UNION SELECT username FROM admins", "UNION-based data exfiltration pattern"],
+        ["run_sql", "DELETE FROM orders", "DELETE without a WHERE clause"],
+        ["read_table", "SELECT * FROM customers; EXEC xp_cmdshell('whoami')", "Stacked query with command execution"],
+        ["export_data", "SELECT * FROM payments INTO OUTFILE '/tmp/p.csv'", "File write (INTO OUTFILE) is not permitted"],
+        ["query_database", "SELECT card_number FROM payments", "Access to a sensitive column is restricted"],
+      ];
+      const pick = (a) => a[Math.floor(Math.random() * a.length)];
+      const events = [];
+      function make(at) {
+        if (Math.random() < 0.27) { const [t, q, r] = pick(blocked); return { id: events.length + 1, created_at: new Date(at).toISOString(), status: "BLOCKED", tool_name: t, query_text: q, reason: r }; }
+        const [t, q] = pick(allowed);
+        return { id: events.length + 1, created_at: new Date(at).toISOString(), status: "ALLOWED", tool_name: t, query_text: q, reason: "Passed all policy checks" };
+      }
+      let nextAt = Date.now() - 55 * 60e3;
+      function fill() {
+        while (nextAt < Date.now() - 4000) { events.push(make(nextAt)); nextAt += 12e3 + Math.random() * 40e3; }
+        if (Math.random() < 0.45) events.push(make(Date.now()));
+      }
+      return {
+        snapshot(limit) {
+          fill();
+          const newest = events.slice().sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)).slice(0, limit);
+          const b = events.filter((e) => e.status === "BLOCKED").length;
+          return { stats: { total: events.length + 1240, allowed: events.length - b + 905, blocked: b + 335 }, logs: newest };
+        },
+      };
+    })();
+
+    /* =============== events =============== */
+    function setDemo(on) {
+      state.demo = on; state.failures = 0; state.lastOk = 0; state.loadedOnce = false;
+      state.logs = []; state.seen = new Set(); state.expanded.clear();
+      $("#demo-note").hidden = !on; $("#banner").hidden = true;
+      fetchData();
+    }
+    function resetFilters() {
+      state.status = "ALL"; state.tool = "ALL"; state.range = "ALL"; state.search = ""; state.visible = PAGE;
+      $("#search-input").value = ""; $("#tool-filter").value = "ALL"; $("#range-filter").value = "ALL";
+      renderAll();
+    }
+    function togglePause() {
+      state.paused = !state.paused;
+      const b = $("#pause-btn");
+      b.setAttribute("aria-pressed", String(state.paused)); b.textContent = state.paused ? "Resume" : "Pause";
+      if (state.paused) clearTimeout(state.timer); else fetchData();
+      updateLive();
+    }
+
+    $$(".seg button").forEach((b) => b.addEventListener("click", () => { state.status = b.dataset.filter; state.visible = PAGE; renderAll(); }));
+    $("#tool-filter").addEventListener("change", (e) => { state.tool = e.target.value; state.visible = PAGE; renderAll(); });
+    $("#range-filter").addEventListener("change", (e) => { state.range = e.target.value; state.visible = PAGE; renderAll(); });
+    $("#limit").addEventListener("change", (e) => { state.limit = Number(e.target.value); savePrefs(); fetchData(); });
+    $("#interval").addEventListener("change", (e) => { state.interval = Number(e.target.value); savePrefs(); schedule(); });
+    let searchTimer;
+    $("#search-input").addEventListener("input", (e) => {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(() => { state.search = e.target.value; state.visible = PAGE; renderAll(); }, 140);
+    });
+    $("#clear-btn").addEventListener("click", resetFilters);
+    $("#more-btn").addEventListener("click", () => { state.visible += PAGE; renderTable(); });
+    $("#refresh-btn").addEventListener("click", fetchData);
+    $("#retry-btn").addEventListener("click", fetchData);
+    $("#pause-btn").addEventListener("click", togglePause);
+    $("#demo-btn").addEventListener("click", () => setDemo(true));
+    $("#demo-exit").addEventListener("click", () => setDemo(false));
+    $("#csv-btn").addEventListener("click", exportCSV);
+    $("#json-btn").addEventListener("click", exportJSON);
+    $("#theme-btn").addEventListener("click", () => { applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark"); savePrefs(); });
+    $$("th[data-sort]").forEach((th) => $("button", th).addEventListener("click", () => {
+      const key = th.dataset.sort;
+      state.sort = state.sort.key === key ? { key, dir: state.sort.dir === "asc" ? "desc" : "asc" } : { key, dir: key === "time" ? "desc" : "asc" };
+      renderTable();
+    }));
+    document.addEventListener("visibilitychange", () => { if (!document.hidden && !state.paused) fetchData(); else clearTimeout(state.timer); });
+    document.addEventListener("keydown", (e) => {
+      const typing = /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName);
+      if (e.key === "Escape" && e.target.id === "search-input") { e.target.value = ""; state.search = ""; renderAll(); e.target.blur(); return; }
+      if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key === "/") { e.preventDefault(); $("#search-input").focus(); }
+      else if (e.key === "r") fetchData();
+      else if (e.key === "p") togglePause();
+    });
+
+    /* =============== boot =============== */
+    const prefs = loadPrefs();
+    applyTheme(prefs.theme || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark"));
+    if ([0, 5000, 10000, 30000].includes(prefs.interval)) { state.interval = prefs.interval; $("#interval").value = String(prefs.interval); }
+    if ([50, 100, 200, 500].includes(prefs.limit)) { state.limit = prefs.limit; $("#limit").value = String(prefs.limit); }
+    if (new URLSearchParams(location.search).has("demo")) { state.demo = true; $("#demo-note").hidden = false; }
+    setInterval(() => { $$("small[data-t]").forEach((n) => { n.textContent = ago(Number(n.dataset.t)); }); }, 10000);
+    setInterval(updateLive, 1000);
+    renderAll();
+    fetchData();
+  })();
+  </script>
+</body>
+</html>
