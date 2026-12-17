@@ -1,0 +1,13 @@
+name: Keep Alive
+
+on:
+  schedule:
+    - cron: "0 9 */3 * *"
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping firewall stats endpoint
+        run: curl -sf --max-time 120 "https://mcp-security-firewall.onrender.com/stats" > /dev/null
