@@ -1,7 +1,4 @@
-#yml(aint markup language) this is github actions workflow
-#to automaticaly push python codes, build applicatiosn , deploy applications etc.
-
- name: Security Tests
+name: Security Tests
 
 on:
   push:
@@ -26,6 +23,6 @@ jobs:
 
       - name: Run automated security tests
         run: uv run --frozen pytest -v
-
+ 
 
 
