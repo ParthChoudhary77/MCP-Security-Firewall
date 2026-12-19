@@ -1,74 +1,58 @@
-# MCP Security Firewall & Audit Logger
+# MCP Security Firewall & Logger
 
-A deployable security proxy and monitoring dashboard for **Model Context Protocol (MCP)** tool calls. It intercepts database queries before execution, blocks destructive SQL commands, redacts sensitive PII and API keys from responses, persists audit events to **Supabase PostgreSQL**, and serves a live monitoring dashboard via **FastAPI**.
+[![Security Tests](https://github.com/ParthChoudhary77/MCP-Security-Firewall/actions/workflows/tests.yml/badge.svg)](https://github.com/ParthChoudhary77/MCP-Security-Firewall/actions/workflows/tests.yml)
 
-## Live Demo
-- **Dashboard:** https://mcp-security-firewall.onrender.com/dashboard
-- **API Docs (Swagger):** https://mcp-security-firewall.onrender.com/docs
-- **Stats Endpoint:** https://mcp-security-firewall.onrender.com/stats
-- **Remote MCP Endpoint:** https://mcp-security-firewall.onrender.com/mcp (also reachable at `/mcp/`)
+A defence-in-depth security gateway for **Model Context Protocol (MCP)** SQL tools. It intercepts AI tool calls, validates query structure with an AST allowlist, enforces read-only database guardrails, redacts sensitive Indian and developer PII, logs every event to **Supabase PostgreSQL**, and serves a live dark-mode monitoring dashboard.
 
-*(Hosted on Render's free tier — the first request after idle spin-down typically takes 50 seconds or more to wake.)*
+**Live Links**
+* **Monitoring Dashboard:** https://mcp-security-firewall.onrender.com/dashboard
+* **Interactive API Docs:** https://mcp-security-firewall.onrender.com/docs
+* **Health / Stats / Logs:** `/` · `/stats` · `/logs`
+* **MCP Endpoint (Streamable HTTP):** https://mcp-security-firewall.onrender.com/mcp
 
-## Architecture
+> *Note: Hosted on Render's free tier, so the first request after ~15 minutes of inactivity typically takes about 50–60 seconds to wake up.*
 
-```text
-MCP Client  ──POST /mcp──▶  FastAPI + FastMCP (api.py / server.py)
-                                │
-                                ├── Tools: ping, run_sql_query
-                                ├── SQL Threat Blocker (firewall.py)
-                                ├── PII & API-Key Masking
-                                └── Audit Logger (logger.py) ──▶ Supabase PostgreSQL (audit_logs)
-                                                                       ▲
-Browser  ──GET /dashboard──▶  index.html ──GET /stats, /logs──▶ FastAPI ┘
-```
+## How Every Tool Call Is Protected
 
-## Features
-- **SQL Threat Guard:** Inspects incoming `run_sql_query` calls and blocks destructive SQL commands (such as `DROP` and `DELETE`) before returning results.
-- **PII & Secret Redaction:** Masks emails, phone numbers, and API keys (`sk-` tokens) using placeholders (`[REDACTED_EMAIL]`, `[REDACTED_PHONE]`, `[REDACTED_API_KEY]`).
-- **Persistent Audit Trail:** Records tool names, masked queries, decision status (`ALLOWED` / `BLOCKED`), reasons, and timestamps in Supabase PostgreSQL.
-- **Live Monitoring Dashboard:** Self-contained dark/light-mode UI (`index.html`) with KPI cards, block-rate ring, status filters, search, and 5-second auto-refresh.
-- **Single-Service ASGI Setup:** Mounts the FastMCP ASGI sub-app inside FastAPI with shared `lifespan` management so the MCP server, REST API, and dashboard deploy together on one URL.
+1. **AST Structure Firewall (`firewall.py` + `sqlglot`)**
+   * Parses each query using SQLite grammar (`read="sqlite"`) instead of fragile keyword matching.
+   * Strict allowlist: **1 single `SELECT` statement** (including `WITH` CTEs) touching only approved tables (`customers`, `orders`, `support_tickets`).
+   * Blocks writes and admin commands (`DROP`, `INSERT`, `UPDATE`, `DELETE`, `CREATE`, `ALTER`, `PRAGMA`), `UNION` leaks, stacked queries (`;`), table alias tricks (`secrets AS customers`), attached external databases, `secrets`, and `sqlite_master` schema snooping.
+   * Avoids false positives on harmless text values such as `'Delete-Key'` or `'--'`.
+
+2. **Read-Only Database Guardrails (`database.py` + SQLite)**
+   * Auto-builds a repeatable 265-row fake store (`demo.db`) on startup across 4 tables: `customers` (60), `orders` (150), `support_tickets` (40), and `secrets` (15).
+   * Defence-in-depth locks even underneath the firewall: URI read-only mode (`?mode=ro`), `PRAGMA query_only = ON`, a **20-row output cap**, and a **0.5-second query timeout**.
+
+3. **PII & Secret Redaction (`firewall.py`)**
+   * Masks API keys/tokens (`sk-`, `ghp_`, `key_`, `tok_`, `db_pass_`), emails, UPI IDs, PAN-shaped strings, 12-digit Aadhaar-like numbers, and Indian phone numbers before responses return.
+   * Preserves legitimate identifiers like `order_ref=` values and pin codes using regex ordering and negative lookbehinds.
+
+4. **Audit Logging & Live Dashboard (`api.py` + `index.html`)**
+   * Records allowed and blocked tool calls to Supabase PostgreSQL (`audit_logs`).
+   * Combines the FastMCP ASGI app and FastAPI REST routes inside a single deployable service on Render.
 
 ## Tech Stack
-- **Python 3.13** · **`uv`** (lockfile & environment management)
-- **FastMCP** (remote Streamable HTTP MCP server & client)
-- **FastAPI** + **Uvicorn** (REST API & ASGI hosting)
-- **Supabase PostgreSQL** (`supabase`, `python-dotenv`)
-- **Vanilla HTML/CSS/JS** (zero-build monitoring UI)
-- **Render** (free-tier hosting) · **GitHub Actions** (scheduled keep-alive ping)
 
-## API Endpoints
+Python 3.13 · `uv` · FastMCP · FastAPI · Uvicorn · `sqlglot` · SQLite · Supabase (PostgreSQL) · Vanilla HTML/CSS/JS · `pytest` · GitHub Actions · Render
 
-| Route | Method | Description |
-| :--- | :--- | :--- |
-| `/` | `GET` | Service health check |
-| `/stats` | `GET` | Total, allowed, and blocked request counts |
-| `/logs` | `GET` | Recent audit log entries |
-| `/dashboard` | `GET` | Live security monitoring dashboard |
-| `/docs` | `GET` | Interactive FastAPI Swagger documentation |
-| `/mcp` | `POST` | Mounted Streamable HTTP MCP endpoint (`/mcp/` also works) |
+## Run Locally & Test
 
-## Local Setup
+```powershell
+# Install dependencies (including dev test tools)
+uv sync --frozen
 
-1. **Clone and install dependencies**
-   ```bash
-   git clone [https://github.com/ParthChoudhary77/MCP-Security-Firewall.git](https://github.com/ParthChoudhary77/MCP-Security-Firewall.git)
-   cd MCP-Security-Firewall
-   uv sync
-   ```
-2. **Create `.env`**
-   ```env
-   SUPABASE_URL=[https://your-project-ref.supabase.co](https://your-project-ref.supabase.co)
-   SUPABASE_KEY=your-service-role-or-secret-key
-   ```
-3. **Configure Supabase:** Create the `audit_logs` table and grant least-privilege permissions to `service_role` (`USAGE` on `public`, `SELECT, INSERT` on `public.audit_logs`).
-4. **Start the combined server**
-   ```bash
-   uv run uvicorn api:app --reload --port 8001
-   ```
-   Open `http://127.0.0.1:8001/dashboard`.
-5. **Run the test client** (in a second terminal)
-   ```bash
-   uv run python test_client.py
-   ```
+# Run the 36 automated security, masking, and DB guardrail tests
+uv run pytest -v
+
+# Start the combined API, MCP server, and dashboard locally
+uv run uvicorn api:app --reload --port 8001
+```
+
+## Security Verification
+
+All **36 checks** in `tests/test_security.py` run automatically on every push and pull request to `main` via `.github/workflows/tests.yml`:
+* 6 allowed SQL queries (joins, CTEs, trailing semicolons, and harmless `'Delete-Key'` / `'--'` searches)
+* 13 blocked SQL attack and bypass patterns (`DROP`, `INSERT`, `UPDATE`, `DELETE`, stacked queries, `DR/**/OP`, `UNION`, subqueries, alias tricks, hidden CTEs, `sqlite_master`, `PRAGMA`, empty input)
+* 12 PII, secret-token, and false-positive masking checks (including dynamically reading the generated `aadhaar_like` column from `demo.db`)
+* 5 database guardrail checks (exact table row counts, direct write blocking, 20-row cap, and timeout enforcement)
