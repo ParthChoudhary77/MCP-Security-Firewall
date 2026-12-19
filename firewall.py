@@ -23,7 +23,7 @@ FORBIDDEN_NODES = (
 
 def check_sql_safety(query:str) -> tuple[bool,str]:
     if not query or not query.strip():
-        return( False , "BLOCKED by Firewall : Query is empty.")
+        return( False , "BLOCKED by Firewall: Query is empty.")
 
      # 1. Read the text using SQLite grammar rules (ignore empty trailing ';')
     try:
@@ -35,7 +35,7 @@ def check_sql_safety(query:str) -> tuple[bool,str]:
 
     except ParseError:
         # Generic message so a broken query doesn't repeat pasted secrets
-        return False , "BLOCKED by Firewall : Invalid or unreadable SQL syntax"    
+        return False , "BLOCKED by Firewall: Invalid or unreadable SQL syntax"    
 
      # 2. Allow strictly 1 command (blocks "SELECT ...; DROP TABLE ...")
     if len(statements) != 1:
@@ -60,7 +60,7 @@ def check_sql_safety(query:str) -> tuple[bool,str]:
         cmd_name = type(node).__name__.upper()
         return (
             False,
-            f"BLOCKED by Firewall : Disallowed SQL command '{cmd_name}' found inside query .",
+            f"BLOCKED by Firewall: Disallowed SQL command '{cmd_name}' found inside query .",
             
         )
 
@@ -76,7 +76,7 @@ def check_sql_safety(query:str) -> tuple[bool,str]:
     # 6. Check every real table touched anywhere (including subqueries and WITH blocks)
     for table in tree.find_all(exp.Table):
         if not isinstance(table.this , exp.Identifier):
-            return False,"BLOCKED by Firewall : Unsupported table reference."
+            return False,"BLOCKED by Firewall: Unsupported table reference."
 
         catalog_prefix = (table.catalog or "").lower()
         db_prefix = (table.db or "").lower()
@@ -86,7 +86,7 @@ def check_sql_safety(query:str) -> tuple[bool,str]:
         if catalog_prefix or (db_prefix and db_prefix != "main"):
             return(
                 False,
-                "BLOCKED by Firewall : Accessing external databases is not allowed.",
+                "BLOCKED by Firewall: Accessing external databases is not allowed.",
             )  
 
          
